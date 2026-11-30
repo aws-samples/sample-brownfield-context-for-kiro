@@ -2,12 +2,12 @@
 
 This reference supports the single instruction guide in `README.md`. The guide has the steps, in order,
 from unpacking the kit to teardown. This file holds the background a reader needs beside those steps:
-what the solution does and does not do, the context contract Kiro follows, the configuration keys, the
-IAM policies, cost, security, and the material that does not fit a numbered step. It does not repeat the
-procedure. Where a step is named below, see that step in `README.md`.
+what the solution covers and what stays outside it, the context contract Kiro follows, the configuration keys, the
+IAM policies, cost, security, and the material that sits beside the numbered steps. The procedure itself
+stays in `README.md`. Where a step is named below, see that step in `README.md`.
 
 `bcp` is a Python command-line tool. AWS Transform custom (the `atx` CLI) drafts the business-rules
-extraction (BRE). `bcp` resolves citations against the code, runs mechanical checks, generates Kiro
+extraction (BRE). `bcp` resolves citations against the code, runs automated checks, generates Kiro
 steering and context, builds a code graph, and provisions and syncs an Amazon Bedrock knowledge base.
 Kiro and a subject-matter expert (SME) do the judgement.
 
@@ -19,21 +19,21 @@ Kiro and a subject-matter expert (SME) do the judgement.
   you export it, a per-program configuration map. The configuration map shows which programs a change to
   a configuration key affects, using values that live in database tables.
 - Cross-component dependencies. `bcp deps` builds a dependency map from the code (imports, calls, shared
-  tables, integration points) and compares it with the extraction's claims. An edge the extraction
-  claims but the code does not show is marked as a claim.
+  tables, integration points) and compares it with the extraction's claims. An edge only the extraction
+  states is marked as a claim.
 - Documentation drift. `bcp docdrift` compares exported documents with the code. `bcp drift` compares the
   extraction and the review evidence with the current code, and `bcp drift --since-generation` lists the
   rules to re-review after a release.
 
-## What this does not solve
+## What is outside this sample
 
-- Traceability and verification. These need requirements, tickets, commits and logs. The tool does not
-  read an issue tracker, a wiki, a git host or logs. MCP integration below shows how to give Kiro
-  read-only access to them; that wiring is guidance, not shipped code.
+- Traceability and verification. These draw on requirements, tickets, commits and logs. The tool works
+  from the code and the extraction; MCP integration below shows how to give Kiro read-only access to an
+  issue tracker, a wiki, a git host and logs. That wiring is guidance, not shipped code.
 - Design and code quality. This layer makes Kiro's answers about today's behaviour correct and grounded.
   Architecture review, refactoring advice and code-quality rules are a separate layer.
 - Runtime facts. This is static analysis. Values in each deployment's database, behaviour in other
-  repositories, and framework behaviour the code does not show still need an SME, an export or a test.
+  repositories, and framework behaviour the code does not show are covered by an SME, an export or a test.
 - Proof of intent. The extraction copies today's defects faithfully. A verified rule can still describe a
   bug. The SME decides what is intended.
 
@@ -314,13 +314,13 @@ This policy is for an engineer using Kiro. It grants only what the hook needs.
 | `RetrieveVerifiedFacts` | `bedrock:Retrieve` on one knowledge base | The hook's only AWS call for facts |
 | `ReadDependencyGraphSnapshot` | `s3:GetObject` on `graph/latest.json` in the facts bucket | Read the graph snapshot |
 
-A reader cannot list, write or delete anything.
+A reader's access is limited to those two statements.
 
 ## Configuration reference (`infra/config/kb-config.example.json`)
 
 Required keys: `region` and `name_prefix`. Every other key is optional, and JSON `null` means "use the
 default". A key that starts with `_` is ignored, so you can use it for a note. An unknown key is
-rejected, so a typo cannot fall back to a default silently. The Kiro agent reads the machine copy at
+rejected, so a typo is reported instead of silently using a default. The Kiro agent reads the machine copy at
 `brownfield-context-setup/references/config-reference.md` in the Power.
 
 | Key | Default | Meaning |
@@ -352,12 +352,13 @@ The state file that `bcp kb provision` writes holds resource ids and ARNs, not s
 
 ## Adapting to your codebase
 
-Languages. The code graph (`bcp graph build`), the code-derived dependency edges (`bcp deps`) and the
-precheck guard check read Java today. They read Java imports, packages, `extends`/`implements` and
+Languages. The extraction in AWS Transform custom supports many languages. The code graph
+(`bcp graph build`), the code-derived dependency edges (`bcp deps`) and the precheck guard check read Java
+today. They read Java imports, packages, `extends`/`implements` and
 annotations, and the graph keeps only `src/main/` Java types. Other files are indexed and their citations
 resolve, but they get no edges and no guard check. To add a language, implement the language plugin
 interface in `bcp.lang`. Until then, list your languages in the pilot checklist and expect fewer
-mechanical checks outside Java.
+automated checks outside Java.
 
 Settings you can change per language in `bcp.config.json`: `source_extensions`, `guard_annotations` (the
 names that count as an authorization guard), `integration_patterns`, `variant_constant_patterns`,
@@ -397,8 +398,8 @@ These add detail to the "Known limits" section of `README.md`; they are not repe
 
 - A fact's metadata sidecar is at most 1,024 bytes (the Amazon Bedrock limit). The export trims the
   evidence list to fit and records what it trimmed.
-- S3 Vectors index settings are fixed. You cannot change the dimension, distance metric or non-filterable
-  keys of an index. A different embedding model with another dimension needs a new index.
+- S3 Vectors index settings are set when the index is created: the dimension, distance metric and
+  non-filterable keys stay as created. A different embedding model with another dimension needs a new index.
 - A large domain can exceed the advisory 50,000-byte per-domain steering warning (`domain_budget_bytes`,
   a `bcp` heuristic, not a Kiro limit).
 - Each agent's startup files stay within the advisory `agent_budget_bytes` (a `bcp` heuristic, default
@@ -431,14 +432,17 @@ it.
 
 ### What works today: Java
 
-The tool reads Java source. Three parts of the pipeline look at code, and all three assume Java:
+Three parts of the pipeline look at code. The business-rules extraction in AWS Transform custom supports
+many programming languages. The other two parts, which `bcp` runs itself and which read source directly,
+support Java today: the code graph and the guard check in `bcp precheck`.
 
 1. **Extraction (the draft business rules).** The draft rules come from AWS Transform custom
-   (transformation `AWS/business-rules-extraction`), run outside this tool. The tool consumes that
-   extraction as a directory of Markdown and JSON (see the `bre-mini` fixture under
-   `tests/fixtures/bre-mini/` for the expected shape). The extraction the solution was validated against
-   was produced from a Java codebase, and the drafted rules cite Java symbols (`Class.method`, package
-   paths, `path/to/File.java#L12-L20`). The tool does not run the extraction itself.
+   (transformation `AWS/business-rules-extraction`), run outside this tool, and the extraction supports
+   many languages. The tool consumes that extraction as a directory of Markdown and JSON (see the
+   `bre-mini` fixture under `tests/fixtures/bre-mini/` for the expected shape). The extraction the solution
+   was validated against was produced from a Java codebase, and the drafted rules cite Java symbols
+   (`Class.method`, package paths, `path/to/File.java#L12-L20`). The extraction itself runs in
+   AWS Transform custom.
 
 2. **The class-level code graph (`graph.json`).** Built by `bcp.graph.build_graph`
    (`src/bcp/graph.py`). This is Java-only by construction:
@@ -456,7 +460,7 @@ The tool reads Java source. Three parts of the pipeline look at code, and all th
      file that is not `.java` (`deps.py` line 63) and resolves references by Java package and import
      (`TypeTable.resolve_import`, `deps.py` line 75; `file_references`, line 88).
 
-3. **The mechanical checks (rule citations against code).** These live in `src/bcp/precheck.py` and
+3. **The automated checks (rule citations against code).** These live in `src/bcp/precheck.py` and
    `src/bcp/sourceindex.py`. They split into a language-neutral layer and a Java-only layer:
    - **Language-neutral (works for any extension through regex heuristics):** `SourceIndex`
      (`sourceindex.py`) walks the repo by file extension, indexes files by stem and name, and resolves a
@@ -503,7 +507,7 @@ To add a language `<lang>`:
    `from bcp.lang.java import IMPORT_RE, mask` import, `class_edges`, `_decl`, `_heritage`, and the
    JPA and Hibernate table extraction) and in `src/bcp/deps.py` (`TypeTable`, which skips non-`.java`
    files, and `resolve_import` and `file_references`, which assume a Java package and import model). The
-   mechanical citation checks need only the plugin from step 1; the deep graph needs this step too.
+   automated citation checks need only the plugin from step 1; the deep graph needs this step too.
 
 ### What a new language reader must provide
 
@@ -551,7 +555,7 @@ needs them set:
 ### Suggested order of work
 
 1. Write `src/bcp/lang/<lang>.py` and its unit tests (copy `tests/test_lang_java.py`); register it in
-   `for_path`. This alone makes the mechanical citation checks (`method_decls`, `method_range`, and, if
+   `for_path`. This alone makes the automated citation checks (`method_decls`, `method_range`, and, if
    your plugin returns annotations, `guard_check`) work for the new language, because `SourceIndex` and
    the declaration heuristics are already language-neutral.
 2. Add or confirm `source_extensions`, `main_source_dirs` and `guard_annotations` for the language

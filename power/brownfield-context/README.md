@@ -1,13 +1,13 @@
 # Brownfield context (Kiro Power)
 
 This Power packages the `bcp` tool as three Kiro skills so the brownfield-context workflow runs from the
-Kiro IDE. It does not replace the repository guide: the full rebuild-and-test instructions, prerequisites,
+Kiro IDE. It complements the repository guide: the full rebuild-and-test instructions, prerequisites,
 AWS setup and teardown are in the repository `README.md`, and the background reference (the context
 contract, configuration keys, IAM policies, cost, and how to extend the tool to another language) is in
 `docs/reference.md`.
 
 `bcp` is a Python command-line tool that runs no AI itself. AWS Transform custom drafts a business-rules
-extraction (BRE) from your code. `bcp` resolves the drafted citations against the code, runs mechanical
+extraction (BRE) from your code. `bcp` resolves the drafted citations against the code, runs automated
 checks, generates Kiro steering and context, builds a class-level code graph, and provisions and syncs an
 optional Amazon Bedrock knowledge base. Kiro and a subject-matter expert (SME) do the judgement; only
 reviewed rules become facts.

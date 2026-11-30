@@ -5,28 +5,28 @@ business and brings in the revenue, by making it **AI-ready** for [Kiro](https:/
 reviewed, traceable context of the system once, keep it current as the code changes, and give Kiro the most
 relevant verified facts with every prompt.
 
-In a large brownfield application, Kiro can read the code, but it does not know what the system does.
-Questions that span the application, such as how a business flow works end to end, which components and
-configuration a change affects, where a defect most likely starts, or whether a requirement already exists,
+A large brownfield application needs Kiro to have its full business context: what the system does, its
+business rules, dependencies and integrations. Questions that span the application, such as how a business
+flow works end to end, which components and configuration a change affects, where a defect most likely
+starts, or whether a requirement already exists,
 depend on institutional knowledge that no single file holds: the business rules the code enforces, the
 configuration and feature flags that change its behavior, the systems it integrates with, and the
-dependencies between classes, tables and endpoints. Kiro starts every session without that knowledge, and
-reading the whole codebase for every question is not a scalable, reliable or frugal way to rebuild it.
-Those answers can be incomplete or wrong.
+dependencies between classes, tables and endpoints. Each Kiro session starts fresh, and rebuilding that
+knowledge from the whole codebase on every question doesn't scale. Without that context in the session, an
+answer can be incomplete even when it reads well.
 This sample gives Kiro reviewed context for the entire application, so its answers are traceable and
 verified: each one cites the rule ID, its review status and the source file and line, and the team can check
 it before acting on it.
 
 Compare Kiro with a senior engineer who has worked on the application for years. Steering is how that
 engineer works: the standards and habits they bring to every task. The knowledge base is the ten years of
-system knowledge in their head. Today Kiro has, at most, the habits from steering files a team writes by
-hand, and none of the memory. This sample gives it both. `bcp generate` writes the Kiro steering, agents
-and skills from the reviewed rules, so the team does not have to write them manually, and `bcp kb sync`
+system knowledge in their head. Kiro brings the habits from steering; this sample supplies the memory.
+`bcp generate` writes the Kiro steering, agents
+and skills from the reviewed rules, so the team gets them generated instead of writing them by hand, and `bcp kb sync`
 loads the verified facts into the knowledge base that holds the memory. Before each prompt, a semantic search
 of that knowledge base finds the facts that match the question by meaning, whichever file they come from.
 `bcp graph build` adds a class-level
-code graph of the dependencies, so an impact question is answered from the graph, not guessed from the files
-open in the session.
+code graph of the dependencies, so an impact question is answered from the dependencies in the graph.
 
 The approach is also frugal. The expensive work, reading the code and extracting the rules, runs once per
 module and is reviewed once. After that, developers and Kiro agents read the same summarized, vectorized
@@ -49,13 +49,13 @@ time.
 
 ## Architecture
 
-![Three-phase architecture. Build, once per repository: AWS Transform custom extracts draft business rules from a Git repository at a fixed commit; a Kiro Power runs the bcp tool through a bre-review skill (bcp checks, then a Kiro review of each rule, producing an SME workbook the SME signs off into reviewed rules) and a brownfield-context-setup skill that writes the .kiro/ context and a class-level code graph, with optional config exports becoming a per-program config map. Use, every day in Kiro: a user works in Kiro IDE or CLI with generated agents, skills and steering, and on every prompt a kb-retrieve hook runs a semantic search over an Amazon S3 facts bucket (verified/, graph/ and quarantine/ prefixes) that an Amazon Bedrock knowledge base embeds with Amazon Titan Text Embeddings V2 into an Amazon S3 Vectors index, adding a code-graph slice. Keep current, as a CI template: on merge, bcp kb refresh re-anchors moved facts and sends changed facts to quarantine, an SME re-reviews them, and approved facts return to verified/.](docs/images/architecture.png)
+![Three-phase architecture. Build, once per repository: AWS Transform custom extracts draft business rules from a Git repository at a fixed commit; a Kiro Power runs the bcp tool through a bre-review skill (bcp checks, then a Kiro review of each rule, producing an SME workbook the SME signs off into reviewed rules) and a brownfield-context-setup skill that writes the .kiro/ context and a class-level code graph, with optional config exports becoming a per-program config map. Use, every day in Kiro: a user works in Kiro IDE or CLI with generated agents, skills and steering, and on every prompt a kb-retrieve hook runs a semantic search over an Amazon S3 facts bucket (verified/, graph/ and quarantine/ prefixes) that an Amazon Bedrock knowledge base embeds with Amazon Titan Text Embeddings V2 into an Amazon S3 Vectors index, adding a code-graph slice. Keep current, as a CI job: on merge, bcp kb refresh re-anchors moved facts and sends changed facts to quarantine, an SME re-reviews them, and approved facts return to verified/.](docs/images/architecture.png)
 
 The diagram has three phases.
 
 **Build** (once per repository, re-run when the code changes): AWS Transform custom extracts draft business
-rules from the Git repository. The Kiro Power's `bre-review` skill runs the `bcp` mechanical checks and a
-Kiro review of each rule against the cited code and exports a risk-ranked SME workbook; an SME signs off
+rules from the Git repository. The Kiro Power has three skills. Its `bre-review` skill runs the `bcp`
+automated checks and a Kiro review of each rule against the cited code and exports a risk-ranked SME workbook; an SME signs off
 the reviewed rules. The `brownfield-context-setup` skill then writes the `.kiro/` context and a class-level
 code graph. Reviewed rules become Kiro steering and context and verified facts; optional config exports
 become a per-program config map.
@@ -66,9 +66,9 @@ code-graph slice. The facts live in an Amazon Simple Storage Service (Amazon S3)
 `graph/` and `quarantine/` prefixes) that an Amazon Bedrock knowledge base embeds with Amazon Titan Text
 Embeddings V2 into an Amazon S3 Vectors index.
 
-**Keep current** (a CI template): on merge, `bcp kb refresh` re-anchors facts whose lines only moved and
-quarantines facts whose cited code changed; an SME re-reviews the quarantined facts before they return to
-`verified/`.
+**Keep current** (a CI job, not part of the Kiro Power): on merge, the CI job runs `bcp kb refresh`, which
+re-anchors facts whose lines only moved and quarantines facts whose cited code changed; an SME re-reviews
+the quarantined facts before they return to `verified/`.
 
 ---
 
@@ -79,7 +79,7 @@ A build-once, retrieve-every-prompt workflow with a human gate:
 ```text
 ┌─────────────┐   ┌──────────────────────┐   ┌──────────────────┐   ┌──────────────────────┐
 │ Step 1      │──▶│ Step 2: review       │──▶│ Steps 3-5: build │──▶│ Step 6: retrieve per │
-│ AWS         │   │ mechanical checks,   │   │ Kiro context,    │   │ prompt (kb-retrieve  │
+│ AWS         │   │ automated checks,    │   │ Kiro context,    │   │ prompt (kb-retrieve  │
 │ Transform   │   │ Kiro review, SME     │   │ code graph,      │   │ hook): facts + graph │
 │ extracts    │   │ sign-off (the gate)  │   │ knowledge base   │   │ slice, cited answers │
 └─────────────┘   └──────────────────────┘   └──────────────────┘   └──────────────────────┘
@@ -183,7 +183,7 @@ brownfield-context-setup)` and writes `dist/brownfield-context/` and a zip. Inst
 ### Set shell variables
 
 Set these once per shell. `<prefix>` is 3 to 20 characters: lowercase letters and digits, single hyphens,
-starting with a letter. Pick a prefix no one else in the account uses.
+starting with a letter. Pick a prefix that is unique in the account.
 
 ```bash
 REPO=/src/my-app
@@ -215,7 +215,7 @@ $Prefix = "myteam"
 
 ### Step 1: extract draft business rules
 
-Run the extraction on a stable host, not a laptop that sleeps or changes networks. Write an extraction
+Run the extraction on a stable host that stays on and keeps its network connection. Write an extraction
 configuration whose `additionalPlanContext` carries the grounding rules; the full text to paste is in
 [the reference](docs/reference.md), section "Recommended additionalPlanContext for the extraction". Pass
 the configuration as a `file://` URL; a bare or absolute path is rejected.
@@ -266,9 +266,9 @@ bcp review prepare --bre $Bre --repo $Repo --out $Review --domains <slug-a>
 
 </details>
 
-1. **Mechanical pre-check** (`bcp precheck`, no AI): absolute words used without a search, guard annotations
+1. **Automated pre-check** (`bcp precheck`, no AI): absolute words used without a search, guard annotations
    that contradict an "unguarded" claim, missing or unresolved citations, and repeated claims. It writes
-   `<review>/precheck/`. The guard check is Java-only.
+   `<review>/precheck/`. The guard check supports Java today.
 2. **Citation check** (`bcp review prepare`): each claim's cited file, class and method is resolved on disk
    as `verified-citation`, `needs-sme` (with a reason and candidate `file#Lnn` links) or `no-citation`. It
    reads citation lines that start with `Source:` or `Evidence:`; set `source_line_pattern` in
@@ -323,8 +323,8 @@ bcp graph query --graph "$REPO/.kiro/context/graph.json" node "<ClassName>"
 ```
 
 `--hops N` keeps classes within N dependency hops of a chosen class (default 3). `graph query` takes
-`dependents`, `dependencies`, `path`, `affected-programs` or `node` and prints JSON. The graph is Java-only
-today; on another language, skip it and the hook works from facts alone.
+`dependents`, `dependencies`, `path`, `affected-programs` or `node` and prints JSON. The graph supports Java
+today; on another language, skip it and Kiro works from the facts alone.
 
 **Check it worked:** `.kiro/context/graph.json` exists, and `bcp graph query ... node "<ClassName>"` prints
 a JSON object with the node and its edges.
@@ -404,7 +404,7 @@ bcp validate --target "$REPO"
 On each prompt the hook calls `Retrieve` for the top facts, loads the code-graph neighbourhood, writes the
 full result to `.kiro/context/retrieved/latest.md`, and prints a summary of at most 2,500 bytes. On a
 timeout or error it falls back to the graph alone and always exits 0. Set `kb.python` to a boto3-capable
-interpreter so the hook does not silently fall back.
+interpreter so the hook reaches the knowledge base instead of silently falling back.
 
 **Check it worked:** `.kiro/agents/brownfield.json` lists the `kb-retrieve` hook,
 `.kiro/hooks/kb-retrieve.json` exists, and after one prompt `.kiro/context/retrieved/latest.md` contains a
@@ -421,7 +421,8 @@ bcp kb refresh --facts "$FACTS" --state "$STATE" --repo "$REPO" --out "$FACTS/re
 `bcp kb refresh` is deterministic (no AI). It re-anchors a fact whose cited lines moved but whose content is
 unchanged, quarantines a fact whose cited lines changed, lists changed or new source files that no fact
 cites as a coverage gap, then re-ingests `verified/` once. Re-review the quarantined facts (step 2), then
-export and sync again (step 5). Run this on merge to a release branch, wired into whatever pipeline you run.
+export and sync again (step 5). Run it as a CI job on merge to a release branch, wired into whatever
+pipeline you run; it is not part of the Kiro Power.
 
 **Check it worked:** `bcp kb refresh` writes `refresh-queue.json` and `coverage-gap.json`, and its output
 lists the counts re-anchored, quarantined and marked.
@@ -495,12 +496,12 @@ results (OpenMRS Core; AWS Transform custom command line 3.21.0; a single run):
 | Stage | Result |
 |---|---|
 | Extraction (step 1) | about 36 to 42 minutes; 31 alert-domain claims drafted |
-| Mechanical pre-check and Kiro review (step 2) | 15 verified facts, 16 marked `needs-sme` (the review queue a human SME signs off; in this run Kiro stood in for the SME) |
+| Automated pre-check and Kiro review (step 2) | 15 verified facts, 16 marked `needs-sme` (the review queue a human SME signs off; in this run Kiro stood in for the SME) |
 | Ingestion (step 5) | 29 facts ingested, `COMPLETE`, 0 failed |
 | Retrieval check (step 5) | all 29 facts in the top 3, median latency 413 milliseconds |
 | Smoke test (step 5) | 13 of 13 checks, including the full quarantine-and-restore loop |
 
-These are conditions-labelled results from one run, not promises for your codebase.
+These are conditions-labelled results from one run; your results will reflect your own codebase.
 
 > The example codebase is OpenMRS Core (https://github.com/openmrs/openmrs-core), copyright OpenMRS Inc.,
 > licensed under the Mozilla Public License 2.0. The rules, facts and code-graph slices referenced here
@@ -515,18 +516,19 @@ These are conditions-labelled results from one run, not promises for your codeba
 > - The keep-current step in a continuous integration (CI) pipeline is a template: the `bcp kb refresh`
 >   call is real and tested by a script; no pipeline in this repository is deployed.
 > - It is static analysis. Runtime behaviour, values in a deployment's database, and anything outside the
->   repository are only as good as the extraction, which describes today's code, including today's
->   defects. One extraction and one graph per repository.
+>   repository reflect what the extraction captured, and the extraction describes today's code, including
+>   today's defects. One extraction and one graph per repository.
 
 ---
 
 ## What is supported today and how to extend it
 
-What works now: Java. Three parts of the pipeline read source and all three assume Java: the business-rules
-extraction through AWS Transform custom, the class-level code graph (`bcp graph build`), and the mechanical
-guard and citation checks (`bcp precheck`). The citation resolver, the review workflow, the knowledge base,
-the hook and the keep-current logic are language-independent, because they work on the reviewed rules and
-the graph artifact, not on source code directly.
+The business-rules extraction in AWS Transform custom supports many programming languages. Two parts of
+`bcp` read source directly and support Java today: the code graph (`bcp graph build`) and the guard check in
+`bcp precheck`. On another language, skip the graph and Kiro works from the facts alone. The citation
+resolver, the review workflow, the knowledge base, the hook and the keep-current logic are
+language-independent, because they work on the reviewed rules and the graph artifact, not on source code
+directly.
 
 The path beyond Java is a language-plugin seam at `src/bcp/lang/`. A new language reader implements the
 `LanguageSupport` protocol in `src/bcp/lang/__init__.py` (six methods: `method_decls`, `method_range`,
@@ -546,7 +548,7 @@ it by copying `tests/test_lang_java.py`, `tests/test_sourceindex.py`, `tests/tes
 | Rules parse but show no resolved citations | The rules cite abbreviated paths, or label citation lines differently | `bcp` reads `Source:` and `Evidence:` by default; write full repo-relative paths, or set `source_line_pattern` |
 | A JSON or configuration file is rejected | A UTF-8 BOM from Windows PowerShell 5.1 | Write UTF-8 without a BOM (see [Prerequisites](#prerequisites)) |
 | `graph-only fallback (KB retrieve timed out)` | `Retrieve` exceeded its budget; a cold client costs several seconds | Normal on the first prompt. The hook still answers from the graph and exits 0 |
-| `graph build`: "no main-source Java file is mapped" | The graph and the precheck guard check are Java-only | Skip the graph on another language; the hook works from facts alone |
+| `graph build`: "no main-source Java file is mapped" | The graph and the precheck guard check support Java today | Skip the graph on another language; Kiro works from the facts alone |
 | Ingestion `numberOfDocumentsFailed` greater than 0 | Metadata over 1,024 bytes, or a non-UTF-8 file | Re-export with this `bcp`; read `export-audit.json` |
 | First CloudFormation deploy fails on the knowledge base | IAM propagation | Delete the rolled-back stack and deploy again |
 | The AWS Transform output format changed | A future extraction labels citations or headings differently | Set `source_line_pattern` or `rule_heading_pattern` in `bcp.config.json` |
@@ -608,7 +610,7 @@ its freshness, the rule and the evidence lines, so a reviewer can check an answe
   provision.
 - **Keep it current.** Run `bcp kb refresh` on merge to a release branch and re-review what it quarantines.
 - **Verify independently.** Run the smoke test after provisioning and `bcp kb check-retrieval` after every
-  sync; do not rely on a run's status alone.
+  sync; check the results themselves as well as a run's status.
 
 ---
 

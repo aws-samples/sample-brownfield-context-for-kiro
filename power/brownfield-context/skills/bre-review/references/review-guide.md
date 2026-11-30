@@ -17,7 +17,7 @@ Add `--suspected-defect` to any verdict when the code looks wrong against plausi
 
 ## Pre-checks (`bcp precheck`)
 
-The pre-checks are mechanical and cheap. A flag is a reason to look, not a verdict.
+The pre-checks are automated and cheap. A flag is a reason to look, not a verdict.
 
 - Guard check: for a rule that says a method is unguarded or has no authorization check, the tool resolves the cited method and reads the annotations on the method and its class, in the implementation and in every type it implements, across line breaks. `contradicted` means a guard annotation was found; the rule is almost certainly wrong. The annotation names come from the `guard_annotations` config key.
 - Absolute words: only, every, all, never, always, unique, none, no X, cannot, must not. About two-thirds of rejected extraction details were absolute claims; check each one.
